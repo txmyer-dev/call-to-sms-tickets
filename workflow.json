@@ -1,0 +1,283 @@
+{
+  "id": "CallToSmsTickets1",
+  "name": "Call-to-SMS tickets (prototype)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "cts-wh-voice",
+      "name": "Twilio voice webhook (forwarded calls)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c75a0000-0000-4000-8000-000000000000",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cts/voice",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "cts-wh-press",
+      "name": "Voice menu: press 1",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        160
+      ],
+      "webhookId": "c75a0000-0000-4000-8000-000000000001",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cts/press",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "cts-wh-sms",
+      "name": "Twilio messaging webhook (replies)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        320
+      ],
+      "webhookId": "c75a0000-0000-4000-8000-000000000002",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cts/sms",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "cts-wh-t",
+      "name": "Ticket status page",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        480
+      ],
+      "webhookId": "c75a0000-0000-4000-8000-000000000003",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "cts/t",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "cts-wh-update",
+      "name": "Staff: update ticket",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        640
+      ],
+      "webhookId": "c75a0000-0000-4000-8000-000000000004",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cts/update",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "cts-wh-list",
+      "name": "Staff: list tickets",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        800
+      ],
+      "webhookId": "c75a0000-0000-4000-8000-000000000005",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "cts/list",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "cts-wh-demo",
+      "name": "Click-through demo page",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        960
+      ],
+      "webhookId": "c75a0000-0000-4000-8000-000000000006",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "cts/demo",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "cts-engine",
+      "name": "Engine",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Call-to-SMS ticket engine (n8n Code node, \"Run once for all items\").\n// Every webhook feeds this one node; the route is the last segment of the\n// webhook URL that fired. Tickets live in workflow static data, which n8n\n// persists only for production (active) executions.\n\n// Config: $env when n8n allows it, else values baked in by build.mjs.\nconst BAKED = {};\nconst env = (k, d = '') => { try { const v = $env[k]; if (v != null && v !== '') return v; } catch {} return BAKED[k] ?? d; };\nconst CONFIG = {\n  business: env('CTS_BUSINESS_NAME', 'our team'),\n  prefix: env('CTS_TICKET_PREFIX', 'T-'),\n  baseUrl: env('CTS_BASE_URL', 'http://localhost:5678/webhook').replace(/\\/$/, ''),\n  fallbackNumber: env('CTS_FALLBACK_NUMBER'),   // \"press 1\" rings this; never the forwarded main line\n  adminKey: env('CTS_ADMIN_KEY', 'dev-admin-key'),\n  live: env('CTS_LIVE') === 'true',             // false = texts go to the outbox, nothing is sent\n  lookup: env('CTS_LOOKUP') === 'true',         // Twilio Lookup line type (live only)\n  ntfyUrl: env('CTS_NTFY_URL'),                 // staff alerts, e.g. https://ntfy.sh/my-topic\n};\n\nconst DEMO_HTML = \"<!doctype html>\\n<html lang=\\\"en\\\"><head><meta charset=\\\"utf-8\\\"><meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\">\\n<title>Call-to-SMS Tickets Demo</title>\\n<style>\\n:root{--bg:#f4f5f7;--card:#fff;--ink:#1c1f24;--muted:#6b7280;--line:#e5e7eb;--acc:#1f6feb;--me:#1f6feb;--them:#e9ecf1;--ok:#137333}\\n*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}\\nheader{padding:20px 16px 4px;max-width:1180px;margin:0 auto}h1{font-size:22px;margin:0}header p{margin:4px 0 0;color:var(--muted)}\\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;padding:16px;max-width:1180px;margin:0 auto}\\n.card{background:var(--card);border-radius:14px;box-shadow:0 1px 3px #0001;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}\\nh2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}\\ninput,select,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:9px 12px;min-width:0}\\nbutton{background:var(--acc);color:#fff;border:0;cursor:pointer;font-weight:600}button.ghost{background:#eef2f8;color:var(--ink)}\\nbutton:disabled{opacity:.5}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}\\n.call{background:#0f1720;color:#e6edf3;border-radius:12px;padding:14px;min-height:110px;white-space:pre-wrap;font-size:14px}\\n.call .lbl{color:#7d8590;font-size:12px;display:block;margin-bottom:4px}\\n.phone{background:#0f1720;border-radius:26px;padding:14px 10px;min-height:360px;display:flex;flex-direction:column}\\n.thread{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px;max-height:420px}\\n.b{max-width:85%;padding:8px 12px;border-radius:16px;font-size:14px;word-wrap:break-word;overflow-wrap:anywhere}\\n.b.them{background:var(--them);align-self:flex-start;border-bottom-left-radius:4px}\\n.b.me{background:var(--me);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}\\n.b a{color:inherit}.compose{display:flex;gap:6px;padding-top:8px}.compose input{flex:1;background:#1c2530;color:#fff;border-color:#2d3846}\\ntable{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px 4px;border-top:1px solid var(--line);text-align:left;vertical-align:top}\\n.pill{display:inline-block;padding:1px 9px;border-radius:99px;background:#e7f0ff;color:#1747a6;font-size:12px;font-weight:600}\\n.pill.resolved{background:#e6f4ea;color:var(--ok)}.muted{color:var(--muted);font-size:13px}\\n.note{font-size:13px;color:var(--muted);background:#fff8e1;border-radius:10px;padding:8px 10px}\\n@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--muted:#8b949e;--line:#30363d;--them:#2d333b}\\n button.ghost{background:#21262d;color:var(--ink)}input,select{background:#0d1117;color:var(--ink)}.note{background:#2b2410}.pill{background:#1f3358;color:#a5c8ff}}\\n</style></head><body>\\n<header><h1>Call-to-SMS Tickets: live demo</h1>\\n<p>__BIZ__ · a call opens a ticket and texts the caller. This runs on the real workflow; texts are captured here instead of sent (dry run).</p></header>\\n<div class=\\\"grid\\\">\\n  <section class=\\\"card\\\">\\n    <h2>1 · Customer calls</h2>\\n    <div class=\\\"row\\\"><input id=\\\"num\\\" value=\\\"+15555550101\\\" aria-label=\\\"Caller number\\\">\\n      <select id=\\\"type\\\" aria-label=\\\"Line type\\\"><option value=\\\"mobile\\\">Mobile</option><option value=\\\"landline\\\">Landline</option></select></div>\\n    <button id=\\\"callBtn\\\">📞 Call the business</button>\\n    <div class=\\\"call\\\" id=\\\"say\\\"><span class=\\\"lbl\\\">What the caller hears</span>…</div>\\n  </section>\\n  <section class=\\\"card\\\">\\n    <h2>2 · Customer's phone</h2>\\n    <div class=\\\"phone\\\"><div class=\\\"thread\\\" id=\\\"thread\\\"><div class=\\\"muted\\\" style=\\\"color:#7d8590\\\">No texts yet. Place a call.</div></div>\\n      <div class=\\\"compose\\\"><input id=\\\"msg\\\" placeholder=\\\"Reply… (try a note, STATUS, REOPEN)\\\"><button id=\\\"sendBtn\\\">Send</button></div></div>\\n    <label class=\\\"muted\\\"><input type=\\\"checkbox\\\" id=\\\"photo\\\"> attach a photo to the reply</label>\\n  </section>\\n  <section class=\\\"card\\\">\\n    <h2>3 · Staff desk</h2>\\n    <table><thead><tr><th>Ticket</th><th>Caller</th><th>Status</th></tr></thead><tbody id=\\\"tickets\\\"><tr><td colspan=\\\"3\\\" class=\\\"muted\\\">No tickets yet.</td></tr></tbody></table>\\n    <div class=\\\"row\\\"><select id=\\\"tsel\\\" aria-label=\\\"Ticket\\\"></select>\\n      <select id=\\\"status\\\" aria-label=\\\"Status\\\"><option value=\\\"assigned\\\">Assigned</option><option value=\\\"scheduled\\\">Scheduled</option><option value=\\\"resolved\\\">Resolved</option></select></div>\\n    <input id=\\\"note\\\" placeholder=\\\"Note to customer (e.g. Tech arrives Tue 10am)\\\">\\n    <button id=\\\"updBtn\\\">Update + text the customer</button>\\n    <p class=\\\"note\\\">In production a real call is forwarded from the business line to a Twilio number, and these texts are actually sent.</p>\\n  </section>\\n</div>\\n<script>\\nconst BASE='__BASE__', KEY='__KEY__';\\nconst $=id=>document.getElementById(id);\\nconst form=o=>new URLSearchParams(o);\\nconst linkify=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/(https?:\\\\/\\\\/\\\\S+?)([.)]?)(?=\\\\s|$)/g,'<a href=\\\"$1\\\" target=\\\"_blank\\\">open status page ↗</a>$2');\\nlet state={tickets:[],outbox:[]}, local=[];\\nasync function refresh(){\\n  const r=await fetch(`${BASE}/list?key=${encodeURIComponent(KEY)}`); if(!r.ok) return; state=await r.json(); render();\\n}\\nfunction render(){\\n  const n=$('num').value.trim();\\n  const ev=[...state.outbox.filter(o=>o.to===n).map(o=>({at:o.at,me:false,t:o.body})),...local.filter(l=>l.n===n)].sort((a,b)=>a.at<b.at?-1:1);\\n  $('thread').innerHTML=ev.length?ev.map(e=>`<div class=\\\"b ${e.me?'me':'them'}\\\">${linkify(e.t)}</div>`).join(''):'<div class=\\\"muted\\\" style=\\\"color:#7d8590\\\">No texts yet. Place a call.</div>';\\n  $('thread').scrollTop=1e6;\\n  const ts=state.tickets.slice().sort((a,b)=>b.n-a.n);\\n  $('tickets').innerHTML=ts.length?ts.map(t=>`<tr><td><a href=\\\"${BASE}/t?k=${t.token}\\\" target=\\\"_blank\\\">${t.id}</a></td><td>${t.phone}${state.optOut[t.phone]?' <span class=\\\"muted\\\">(opted out)</span>':''}</td><td><span class=\\\"pill ${t.status}\\\">${t.status}</span></td></tr>`).join(''):'<tr><td colspan=\\\"3\\\" class=\\\"muted\\\">No tickets yet.</td></tr>';\\n  const cur=$('tsel').value; $('tsel').innerHTML=ts.map(t=>`<option ${t.id===cur?'selected':''}>${t.id}</option>`).join('');\\n}\\nasync function busy(btn,fn){btn.disabled=true;try{await fn();await new Promise(r=>setTimeout(r,700));await refresh();}finally{btn.disabled=false}}\\n$('callBtn').onclick=()=>busy($('callBtn'),async()=>{\\n  const r=await fetch(`${BASE}/voice`,{method:'POST',body:form({From:$('num').value.trim(),To:'+15555550000',CallSid:'DEMO'+Date.now(),LineType:$('type').value})});\\n  const x=await r.text(); const said=[...x.matchAll(/<Say>([\\\\s\\\\S]*?)<\\\\/Say>/g)].map(m=>m[1].replace(/&apos;/g,\\\"'\\\").replace(/&amp;/g,'&')).join('\\\\n\\\\n');\\n  $('say').innerHTML='<span class=\\\"lbl\\\">What the caller hears</span>'+said.replace(/</g,'&lt;');\\n});\\nasync function sendReply(){const n=$('num').value.trim(), t=$('msg').value.trim(); if(!t&&!$('photo').checked) return;\\n  const body={From:n,Body:t,NumMedia:$('photo').checked?'1':'0'}; if($('photo').checked) body.MediaUrl0='https://picsum.photos/seed/leak/600/400';\\n  local.push({n,at:new Date().toISOString(),me:true,t:(t||'')+($('photo').checked?' 📷':'')});\\n  const r=await fetch(`${BASE}/sms`,{method:'POST',body:form(body)}); const x=await r.text();\\n  const m=x.match(/<Message>([\\\\s\\\\S]*?)<\\\\/Message>/); if(m) local.push({n,at:new Date(Date.now()+5).toISOString(),me:false,t:m[1].replace(/&apos;/g,\\\"'\\\").replace(/&amp;/g,'&')});\\n  $('msg').value=''; $('photo').checked=false;}\\n$('sendBtn').onclick=()=>busy($('sendBtn'),sendReply);\\n$('msg').onkeydown=e=>{if(e.key==='Enter') busy($('sendBtn'),sendReply)};\\n$('updBtn').onclick=()=>busy($('updBtn'),async()=>{ if(!$('tsel').value) return;\\n  await fetch(`${BASE}/update`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:KEY,ticket:$('tsel').value,status:$('status').value,note:$('note').value.trim()||undefined})});\\n  $('note').value='';});\\n$('num').oninput=render;\\nrefresh(); setInterval(refresh,4000);\\n</script></body></html>\\n\";\n\nconst LABELS = {\n  open: 'Open',\n  assigned: 'Assigned to a technician',\n  scheduled: 'Scheduled',\n  resolved: 'Resolved',\n};\nconst CLOSED = new Set(['resolved']);\n\nconst req = $input.first().json;\nconst route = String(req.webhookUrl || '').split('?')[0].split('/').filter(Boolean).pop();\nconst body = req.body || {};\nconst query = req.query || {};\nconst s = $getWorkflowStaticData('global');\ns.seq ??= 1000;\ns.tickets ??= {};\ns.optOut ??= {};\ns.outbox ??= [];\n\nconst now = () => new Date().toISOString();\nconst outbound = [];\nconst alerts = [];\n\nconst esc = (t) => String(t ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&apos;' }[c]));\nconst token = () => Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 8)).join('');\nconst spoken = (t) => String(t.n).split('').join(', ');\nconst link = (t) => `${CONFIG.baseUrl}/cts/t?k=${t.token}`;\n\nconst openTicketFor = (phone) => Object.values(s.tickets)\n  .filter((t) => t.phone === phone && !CLOSED.has(t.status))\n  .sort((a, b) => b.n - a.n)[0];\nconst latestTicketFor = (phone) => Object.values(s.tickets)\n  .filter((t) => t.phone === phone)\n  .sort((a, b) => b.n - a.n)[0];\n\nfunction log(t, kind, text, extra = {}) {\n  t.events.push({ at: now(), kind, text, ...extra });\n  t.updatedAt = now();\n}\n\nfunction createTicket(phone, source, firstNote) {\n  s.seq += 1;\n  const t = {\n    id: `${CONFIG.prefix}${s.seq}`, n: s.seq, phone, token: token(),\n    status: 'open', source, createdAt: now(), updatedAt: now(), events: [],\n  };\n  log(t, 'opened', firstNote);\n  s.tickets[t.id] = t;\n  alerts.push({ title: `New ticket ${t.id}`, message: `${phone} (${source}): ${firstNote}`, url: link(t) });\n  return t;\n}\n\nfunction text(to, msg) {\n  if (s.optOut[to]) return;\n  outbound.push({ to, body: msg });\n}\n\nconst twiml = (inner) => ({ status: 200, contentType: 'text/xml', body: `<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>${inner}</Response>` });\nconst json = (status, obj) => ({ status, contentType: 'application/json', body: JSON.stringify(obj, null, 2) });\nconst isAdmin = () => (query.key || body.key || (req.headers || {})['x-cts-key']) === CONFIG.adminKey\n  && !(CONFIG.live && CONFIG.adminKey === 'dev-admin-key');\n\nasync function lineType(phone) {\n  if (body.LineType) return body.LineType;   // test override\n  if (!(CONFIG.live && CONFIG.lookup)) return 'mobile';\n  try {\n    const r = await this.helpers.httpRequest({\n      url: `https://lookups.twilio.com/v2/PhoneNumbers/${encodeURIComponent(phone)}?Fields=line_type_intelligence`,\n      auth: { username: env('TWILIO_ACCOUNT_SID'), password: env('TWILIO_AUTH_TOKEN') },\n      json: true,\n    });\n    const type = r?.line_type_intelligence?.type;\n    return type === 'landline' || type === 'fixedVoip' ? 'landline' : 'mobile';\n  } catch {\n    return 'mobile';\n  }\n}\n\nfunction pressOne() {\n  if (!CONFIG.fallbackNumber) return '';\n  return `<Gather numDigits=\"1\" timeout=\"5\" action=\"${esc(CONFIG.baseUrl)}/cts/press\" method=\"POST\"><Say>To talk to someone now, press 1.</Say></Gather>`;\n}\n\nfunction statusPage(t) {\n  const rows = t.events.slice().reverse().map((e) =>\n    `<li><time>${esc(new Date(e.at).toLocaleString('en-US'))}</time><b>${esc(e.kind)}</b><span>${esc(e.text)}</span>${\n      (e.media || []).map((m) => `<a href=\"${esc(m)}\">photo</a>`).join(' ')}</li>`).join('');\n  return `<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Ticket ${esc(t.id)}</title><style>\nbody{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f7f9;color:#1c1f24}\nmain{max-width:560px;margin:0 auto;padding:24px 16px}\n.card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 1px 3px #0001;margin-bottom:16px}\nh1{margin:0 0 4px;font-size:22px}.st{display:inline-block;padding:2px 10px;border-radius:99px;background:#e7f0ff;color:#1747a6;font-weight:600}\nul{list-style:none;padding:0;margin:0}li{padding:10px 0;border-top:1px solid #eee;display:grid;gap:2px}\ntime{color:#6b7280;font-size:13px}p{color:#4b5563}\n</style></head><body><main><div class=\"card\"><h1>Ticket ${esc(t.id)}</h1>\n<span class=\"st\">${esc(LABELS[t.status] || t.status)}</span>\n<p>Reply to our text with details or photos and they'll be added here.</p></div>\n<div class=\"card\"><ul>${rows}</ul></div></main></body></html>`;\n}\n\nasync function handle() {\n  switch (route) {\n    // Twilio Voice webhook: the forwarded call lands here.\n    case 'voice': {\n      const phone = body.From;\n      if (!phone) return twiml('<Say>Sorry, we could not read your number.</Say><Hangup/>');\n      const type = await lineType.call(this, phone);\n      let t = openTicketFor(phone);\n      const existing = Boolean(t);\n      if (t) log(t, 'call', 'Called again');\n      else t = createTicket(phone, 'call', 'Opened from a phone call');\n\n      const say = [];\n      if (type === 'landline') {\n        say.push(existing\n          ? `Thanks for calling ${CONFIG.business}. Your ticket number ${spoken(t)} is still open.`\n          : `Thanks for calling ${CONFIG.business}. We've opened a ticket for you. Your ticket number is ${spoken(t)}.`);\n        say.push(`Again, that's ${spoken(t)}.`);\n      } else {\n        text(phone, existing\n          ? `${CONFIG.business}: your ticket ${t.id} is still open (${LABELS[t.status]}). Track it: ${link(t)}. Reply here to add details or photos.`\n          : `${CONFIG.business}: ticket ${t.id} opened. Reply to this text with details or photos. Track it: ${link(t)}`);\n        say.push(existing\n          ? `Thanks for calling ${CONFIG.business}. Your ticket number ${spoken(t)} is still open. We've texted you the link again.`\n          : `Thanks for calling ${CONFIG.business}. We've opened ticket number ${spoken(t)} and texted you a link to track it. Reply to that text with details or photos.`);\n      }\n      return twiml(`<Say>${esc(say.join(' '))}</Say>${pressOne()}<Say>Goodbye.</Say><Hangup/>`);\n    }\n\n    // Gather callback from the voice menu.\n    case 'press': {\n      if (body.Digits === '1' && CONFIG.fallbackNumber) {\n        return twiml(`<Say>Connecting you now.</Say><Dial>${esc(CONFIG.fallbackNumber)}</Dial>`);\n      }\n      return twiml('<Say>Goodbye.</Say><Hangup/>');\n    }\n\n    // Twilio Messaging webhook: replies to our texts.\n    case 'sms': {\n      const phone = body.From;\n      const msg = String(body.Body || '').trim();\n      const cmd = msg.toUpperCase();\n      const media = Array.from({ length: Number(body.NumMedia || 0) }, (_, i) => body[`MediaUrl${i}`]).filter(Boolean);\n\n      if (['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(cmd)) {\n        s.optOut[phone] = now();\n        return twiml('');   // the carrier/Twilio sends the opt-out confirmation\n      }\n      if (cmd === 'START' || cmd === 'UNSTOP') {\n        delete s.optOut[phone];\n        return twiml('');\n      }\n      if (cmd === 'REOPEN') {\n        const t = latestTicketFor(phone);\n        if (!t) return twiml(`<Message>We couldn't find a ticket for this number. Reply with what's going on and we'll open one.</Message>`);\n        if (!CLOSED.has(t.status)) return twiml(`<Message>Ticket ${esc(t.id)} is already open: ${esc(link(t))}</Message>`);\n        t.status = 'open';\n        log(t, 'reopened', 'Customer reopened by text');\n        alerts.push({ title: `Ticket ${t.id} reopened`, message: phone, url: link(t) });\n        return twiml(`<Message>Ticket ${esc(t.id)} reopened. Reply with what's still wrong: ${esc(link(t))}</Message>`);\n      }\n      if (cmd === 'STATUS') {\n        const t = latestTicketFor(phone);\n        return twiml(t\n          ? `<Message>Ticket ${esc(t.id)}: ${esc(LABELS[t.status])}. ${esc(link(t))}</Message>`\n          : `<Message>No ticket found for this number. Reply with what's going on and we'll open one.</Message>`);\n      }\n\n      let t = openTicketFor(phone);\n      if (!t) {\n        t = createTicket(phone, 'text', msg || '(photo)');\n        if (media.length) t.events[0].media = media;\n        return twiml(`<Message>Thanks. Ticket ${esc(t.id)} opened. Track it: ${esc(link(t))}</Message>`);\n      }\n      log(t, 'note', msg || '(photo)', media.length ? { media } : {});\n      alerts.push({ title: `Note on ${t.id}`, message: msg || `${media.length} photo(s)`, url: link(t) });\n      return twiml(`<Message>Added to ticket ${esc(t.id)}${media.length ? ` (${media.length} photo${media.length > 1 ? 's' : ''})` : ''}.</Message>`);\n    }\n\n    // Public status page: the unguessable token is the only key.\n    case 't': {\n      const t = Object.values(s.tickets).find((x) => x.token === query.k);\n      if (!t) return { status: 404, contentType: 'text/html', body: '<!doctype html><title>Not found</title><p>Ticket not found.</p>' };\n      return { status: 200, contentType: 'text/html', body: statusPage(t) };\n    }\n\n    // Staff: change status and/or add a note; the customer is texted.\n    case 'update': {\n      if (!isAdmin()) return json(401, { error: 'bad key' });\n      const t = s.tickets[body.ticket];\n      if (!t) return json(404, { error: `no ticket ${body.ticket}` });\n      if (body.status && !LABELS[body.status]) return json(400, { error: `status must be one of ${Object.keys(LABELS).join(', ')}` });\n      if (body.status) t.status = body.status;\n      log(t, body.status || 'note', [body.status && LABELS[body.status], body.note].filter(Boolean).join(': ') || 'Updated');\n      const tail = t.status === 'resolved' ? ' Reply REOPEN if it is not fixed.' : '';\n      text(t.phone, `${CONFIG.business}: ticket ${t.id} update: ${LABELS[t.status]}.${body.note ? ` ${body.note}` : ''}${tail} ${link(t)}`);\n      return json(200, { ok: true, ticket: t });\n    }\n\n    // Staff: everything, for the prototype.\n    case 'list': {\n      if (!isAdmin()) return json(401, { error: 'bad key' });\n      return json(200, { live: CONFIG.live, tickets: Object.values(s.tickets), optOut: s.optOut, outbox: s.outbox.slice(-50) });\n    }\n\n    // Click-through demo: simulates the phone, the texts and the staff desk.\n    case 'demo': {\n      if (!isAdmin()) return { status: 401, contentType: 'text/html', body: '<p>Add ?key=…</p>' };\n      return { status: 200, contentType: 'text/html', body: DEMO_HTML\n        .replaceAll('__BASE__', `${CONFIG.baseUrl}/cts`).replaceAll('__KEY__', esc(query.key || ''))\n        .replaceAll('__BIZ__', esc(CONFIG.business)) };\n    }\n\n    default:\n      return json(404, { error: `unknown route ${route}` });\n  }\n}\n\nconst res = await handle.call(this);\nreturn [{ json: { ...res, outbound, alerts, live: CONFIG.live, ntfyUrl: CONFIG.ntfyUrl } }];\n"
+      }
+    },
+    {
+      "id": "cts-respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        560,
+        400
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.status }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "={{ $json.contentType }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "cts-sender",
+      "name": "Send texts + alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Runs after the webhook has already been answered, so a slow or failing\n// send never delays the caller. Never throws: a failure is recorded in the\n// outbox instead, so the ticket changes from the Engine are still saved.\n\nconst env = (k, d = '') => { try { return $env[k] ?? d; } catch { return d; } };\nconst out = $('Engine').first().json;\nconst s = $getWorkflowStaticData('global');\ns.outbox ??= [];\n\nfor (const m of out.outbound || []) {\n  const entry = { at: new Date().toISOString(), to: m.to, body: m.body, sent: false };\n  if (out.live) {\n    try {\n      const sid = env('TWILIO_ACCOUNT_SID');\n      const form = new URLSearchParams({ To: m.to, Body: m.body });\n      const svc = env('TWILIO_MESSAGING_SERVICE_SID');\n      if (svc) form.set('MessagingServiceSid', svc); else form.set('From', env('TWILIO_FROM_NUMBER'));\n      const r = await this.helpers.httpRequest({\n        method: 'POST',\n        url: `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,\n        auth: { username: sid, password: env('TWILIO_AUTH_TOKEN') },\n        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },\n        body: form.toString(),\n        json: true,\n      });\n      entry.sent = true;\n      entry.sid = r?.sid;\n    } catch (e) {\n      entry.error = String(e.message || e).slice(0, 300);\n    }\n  }\n  s.outbox.push(entry);\n}\n\nif (out.ntfyUrl) {\n  for (const a of out.alerts || []) {\n    try {\n      await this.helpers.httpRequest({\n        method: 'POST', url: out.ntfyUrl, body: a.message,\n        headers: { Title: a.title, Click: a.url, Tags: 'ticket' },\n      });\n    } catch { /* alerts are best-effort */ }\n  }\n}\n\ns.outbox = s.outbox.slice(-200);\nreturn [{ json: { sent: (out.outbound || []).length, alerts: (out.alerts || []).length } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Twilio voice webhook (forwarded calls)": {
+      "main": [
+        [
+          {
+            "node": "Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Voice menu: press 1": {
+      "main": [
+        [
+          {
+            "node": "Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Twilio messaging webhook (replies)": {
+      "main": [
+        [
+          {
+            "node": "Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket status page": {
+      "main": [
+        [
+          {
+            "node": "Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Staff: update ticket": {
+      "main": [
+        [
+          {
+            "node": "Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Staff: list tickets": {
+      "main": [
+        [
+          {
+            "node": "Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Click-through demo page": {
+      "main": [
+        [
+          {
+            "node": "Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Engine": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond": {
+      "main": [
+        [
+          {
+            "node": "Send texts + alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {}
+}

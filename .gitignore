@@ -1,0 +1,5 @@
+runtime/
+.n8n-local/
+n8n.log
+workflow.deploy.json
+.demo-key

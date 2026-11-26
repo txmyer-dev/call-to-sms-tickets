@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Call-to-SMS Tickets Demo</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1c1f24;--muted:#6b7280;--line:#e5e7eb;--acc:#1f6feb;--me:#1f6feb;--them:#e9ecf1;--ok:#137333}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:20px 16px 4px;max-width:1180px;margin:0 auto}h1{font-size:22px;margin:0}header p{margin:4px 0 0;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;padding:16px;max-width:1180px;margin:0 auto}
+.card{background:var(--card);border-radius:14px;box-shadow:0 1px 3px #0001;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}
+input,select,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:9px 12px;min-width:0}
+button{background:var(--acc);color:#fff;border:0;cursor:pointer;font-weight:600}button.ghost{background:#eef2f8;color:var(--ink)}
+button:disabled{opacity:.5}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+.call{background:#0f1720;color:#e6edf3;border-radius:12px;padding:14px;min-height:110px;white-space:pre-wrap;font-size:14px}
+.call .lbl{color:#7d8590;font-size:12px;display:block;margin-bottom:4px}
+.phone{background:#0f1720;border-radius:26px;padding:14px 10px;min-height:360px;display:flex;flex-direction:column}
+.thread{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px;max-height:420px}
+.b{max-width:85%;padding:8px 12px;border-radius:16px;font-size:14px;word-wrap:break-word;overflow-wrap:anywhere}
+.b.them{background:var(--them);align-self:flex-start;border-bottom-left-radius:4px}
+.b.me{background:var(--me);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.b a{color:inherit}.compose{display:flex;gap:6px;padding-top:8px}.compose input{flex:1;background:#1c2530;color:#fff;border-color:#2d3846}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px 4px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+.pill{display:inline-block;padding:1px 9px;border-radius:99px;background:#e7f0ff;color:#1747a6;font-size:12px;font-weight:600}
+.pill.resolved{background:#e6f4ea;color:var(--ok)}.muted{color:var(--muted);font-size:13px}
+.note{font-size:13px;color:var(--muted);background:#fff8e1;border-radius:10px;padding:8px 10px}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--muted:#8b949e;--line:#30363d;--them:#2d333b}
+ button.ghost{background:#21262d;color:var(--ink)}input,select{background:#0d1117;color:var(--ink)}.note{background:#2b2410}.pill{background:#1f3358;color:#a5c8ff}}
+</style></head><body>
+<header><h1>Call-to-SMS Tickets: live demo</h1>
+<p>__BIZ__ · a call opens a ticket and texts the caller. This runs on the real workflow; texts are captured here instead of sent (dry run).</p></header>
+<div class="grid">
+  <section class="card">
+    <h2>1 · Customer calls</h2>
+    <div class="row"><input id="num" value="+15555550101" aria-label="Caller number">
+      <select id="type" aria-label="Line type"><option value="mobile">Mobile</option><option value="landline">Landline</option></select></div>
+    <button id="callBtn">📞 Call the business</button>
+    <div class="call" id="say"><span class="lbl">What the caller hears</span>…</div>
+  </section>
+  <section class="card">
+    <h2>2 · Customer's phone</h2>
+    <div class="phone"><div class="thread" id="thread"><div class="muted" style="color:#7d8590">No texts yet. Place a call.</div></div>
+      <div class="compose"><input id="msg" placeholder="Reply… (try a note, STATUS, REOPEN)"><button id="sendBtn">Send</button></div></div>
+    <label class="muted"><input type="checkbox" id="photo"> attach a photo to the reply</label>
+  </section>
+  <section class="card">
+    <h2>3 · Staff desk</h2>
+    <table><thead><tr><th>Ticket</th><th>Caller</th><th>Status</th></tr></thead><tbody id="tickets"><tr><td colspan="3" class="muted">No tickets yet.</td></tr></tbody></table>
+    <div class="row"><select id="tsel" aria-label="Ticket"></select>
+      <select id="status" aria-label="Status"><option value="assigned">Assigned</option><option value="scheduled">Scheduled</option><option value="resolved">Resolved</option></select></div>
+    <input id="note" placeholder="Note to customer (e.g. Tech arrives Tue 10am)">
+    <button id="updBtn">Update + text the customer</button>
+    <p class="note">In production a real call is forwarded from the business line to a Twilio number, and these texts are actually sent.</p>
+  </section>
+</div>
+<script>
+const BASE='__BASE__', KEY='__KEY__';
+const $=id=>document.getElementById(id);
+const form=o=>new URLSearchParams(o);
+const linkify=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/(https?:\/\/\S+?)([.)]?)(?=\s|$)/g,'<a href="$1" target="_blank">open status page ↗</a>$2');
+let state={tickets:[],outbox:[]}, local=[];
+async function refresh(){
+  const r=await fetch(`${BASE}/list?key=${encodeURIComponent(KEY)}`); if(!r.ok) return; state=await r.json(); render();
+}
+function render(){
+  const n=$('num').value.trim();
+  const ev=[...state.outbox.filter(o=>o.to===n).map(o=>({at:o.at,me:false,t:o.body})),...local.filter(l=>l.n===n)].sort((a,b)=>a.at<b.at?-1:1);
+  $('thread').innerHTML=ev.length?ev.map(e=>`<div class="b ${e.me?'me':'them'}">${linkify(e.t)}</div>`).join(''):'<div class="muted" style="color:#7d8590">No texts yet. Place a call.</div>';
+  $('thread').scrollTop=1e6;
+  const ts=state.tickets.slice().sort((a,b)=>b.n-a.n);
+  $('tickets').innerHTML=ts.length?ts.map(t=>`<tr><td><a href="${BASE}/t?k=${t.token}" target="_blank">${t.id}</a></td><td>${t.phone}${state.optOut[t.phone]?' <span class="muted">(opted out)</span>':''}</td><td><span class="pill ${t.status}">${t.status}</span></td></tr>`).join(''):'<tr><td colspan="3" class="muted">No tickets yet.</td></tr>';
+  const cur=$('tsel').value; $('tsel').innerHTML=ts.map(t=>`<option ${t.id===cur?'selected':''}>${t.id}</option>`).join('');
+}
+async function busy(btn,fn){btn.disabled=true;try{await fn();await new Promise(r=>setTimeout(r,700));await refresh();}finally{btn.disabled=false}}
+$('callBtn').onclick=()=>busy($('callBtn'),async()=>{
+  const r=await fetch(`${BASE}/voice`,{method:'POST',body:form({From:$('num').value.trim(),To:'+15555550000',CallSid:'DEMO'+Date.now(),LineType:$('type').value})});
+  const x=await r.text(); const said=[...x.matchAll(/<Say>([\s\S]*?)<\/Say>/g)].map(m=>m[1].replace(/&apos;/g,"'").replace(/&amp;/g,'&')).join('\n\n');
+  $('say').innerHTML='<span class="lbl">What the caller hears</span>'+said.replace(/</g,'&lt;');
+});
+async function sendReply(){const n=$('num').value.trim(), t=$('msg').value.trim(); if(!t&&!$('photo').checked) return;
+  const body={From:n,Body:t,NumMedia:$('photo').checked?'1':'0'}; if($('photo').checked) body.MediaUrl0='https://picsum.photos/seed/leak/600/400';
+  local.push({n,at:new Date().toISOString(),me:true,t:(t||'')+($('photo').checked?' 📷':'')});
+  const r=await fetch(`${BASE}/sms`,{method:'POST',body:form(body)}); const x=await r.text();
+  const m=x.match(/<Message>([\s\S]*?)<\/Message>/); if(m) local.push({n,at:new Date(Date.now()+5).toISOString(),me:false,t:m[1].replace(/&apos;/g,"'").replace(/&amp;/g,'&')});
+  $('msg').value=''; $('photo').checked=false;}
+$('sendBtn').onclick=()=>busy($('sendBtn'),sendReply);
+$('msg').onkeydown=e=>{if(e.key==='Enter') busy($('sendBtn'),sendReply)};
+$('updBtn').onclick=()=>busy($('updBtn'),async()=>{ if(!$('tsel').value) return;
+  await fetch(`${BASE}/update`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:KEY,ticket:$('tsel').value,status:$('status').value,note:$('note').value.trim()||undefined})});
+  $('note').value='';});
+$('num').oninput=render;
+refresh(); setInterval(refresh,4000);
+</script></body></html>
